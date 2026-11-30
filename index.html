@@ -159,10 +159,7 @@ button,.opt,.cell,.tab{touch-action:manipulation}
 img,svg{-webkit-user-drag:none}
 @media print{body *{display:none!important} body:after{content:"Басып шығаруға тыйым салынған";display:block;font:20px sans-serif;padding:40px}}
 #wm{position:fixed;inset:0;z-index:15;pointer-events:none;overflow:hidden}
-#wm div{position:absolute;left:-50%;width:200%;transform:rotate(-24deg);white-space:nowrap;font-weight:800;font-size:15px;letter-spacing:.04em;color:rgba(229,72,77,.11)}
-.ai-ban{background:#E5484D;color:#fff;border-radius:12px;padding:10px 12px;margin:-4px -4px 16px;line-height:1.3}
-.ai-ban b{display:block;font-size:13.5px;font-weight:800;letter-spacing:.02em}
-.ai-ban span{display:block;font-size:12px;font-weight:600;opacity:.95;margin-top:3px}
+#wm div{position:absolute;left:-50%;width:200%;transform:rotate(-24deg);white-space:nowrap;font-weight:800;font-size:15px;letter-spacing:.04em;color:rgba(17,18,20,.07)}
 .ai-note{color:#C8373C!important;margin-top:16px;padding-top:12px;border-top:1px dashed var(--line);font-size:11.5px;line-height:1.35;color:#8A8E95;font-weight:600}
 #guard{position:fixed;inset:0;z-index:70;background:#111214;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center}
 #guard .g-in{max-width:420px}
@@ -204,6 +201,7 @@ body.guarded #scr-test{filter:blur(14px)}
 .hist-i strong{font-size:22px;letter-spacing:-.02em;white-space:nowrap}
 .hist-i strong span{font-size:13px;color:var(--muted);font-weight:600}
 .hist-i strong.no{color:var(--bad)}
+.code-in{text-align:center;font-size:28px;font-weight:800;letter-spacing:.4em;height:62px}
 /* PDF report (offscreen) */
 #report{position:fixed;left:-10000px;top:0;width:794px;background:#fff;color:#111;font-family:Inter,Arial,sans-serif;padding:44px 48px}
 #report .r-head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #111;padding-bottom:16px;margin-bottom:18px}
@@ -1283,7 +1281,10 @@ var CONFIG = {
   durationMin: 240,
   passTotal: 50,
   maxViolations: 5,                     // осынша рет шықса, тест автоматты аяқталады (0 = шектеусіз)
-  requireFullscreen: true
+  requireFullscreen: true,
+  startCode: true,                      // тест мұғалімнің күндік кодымен ғана басталады
+  codeSalt: 'orion-ubt-k7q2',           // кодты өзгерту үшін осы сөзді ауыстырыңыз
+  teacherPassHash: 3781924361           // мұғалім паролінің хэші
 };
 
 var MANDATORY = ['hist','mlit','read'];
@@ -1348,9 +1349,15 @@ function start(){
     '<div class="rule">'+icon('lock')+'<span>Мәтінді көшіруге, басқа бетке не қосымшаға өтуге болмайды.</span></div>'+
     '<div class="rule">'+icon('shield')+'<span>Әр шығу тіркеледі және мұғалімге PDF-те көрінеді. '+(CONFIG.maxViolations?CONFIG.maxViolations+' рет шықсаңыз, тест автоматты аяқталады.':'')+'</span></div>'+
     '</div>'+(fsSupported()?'':'<div class="fsnote">Бұл құрылғыда толық экран қолдау таппайды (мысалы, iPhone). Тест бәрібір қатаң режимде жүреді: экраннан әр шығу тіркеледі.</div>')+
+    (CONFIG.startCode?'<label class="label" for="inCode" style="margin-top:18px">Мұғалім коды</label><input id="inCode" class="field code-in" inputmode="numeric" maxlength="4" placeholder="• • • •" autocomplete="off"><div id="codeErr" class="err" style="margin-top:8px"></div>':'')+
     '<div class="acts"><button class="btn btn-lime" onclick="App.begin()">'+icon('max')+'Толық экранда бастау</button><button class="btn btn-ghost" onclick="App.closeModal()">Болдырмау</button></div>');
 }
 function begin(){
+  if(CONFIG.startCode){
+    var c=($('inCode')||{}).value||'';
+    c=c.replace(/\D/g,'');
+    if(c!==dayCode(new Date())){ $('codeErr').textContent = c.length<4 ? 'Мұғалім айтқан 4 таңбалы кодты жазыңыз' : 'Код қате. Мұғалімнен сұраңыз.'; return; }
+  }
   closeModal();
   enterFs();
   var name = $('inName').value.trim(), cls = $('inClass').value.trim();
@@ -1407,7 +1414,7 @@ function renderQ(){
   if(q[0]==='s' && q[4] && subj.ctx && subj.ctx[q[4]]){
     h += '<div class="ctx"><div class="ctx-title">Мәтін / жағдаят</div>'+subj.ctx[q[4]]+'</div>';
   }
-  h += '<div class="card">'+AI_BAN+'<div class="qtext">'+esc(q[1])+'</div>';
+  h += '<div class="card"><div class="qtext">'+esc(q[1])+'</div>';
   if(q[0]==='s'){
     h += '<div class="opts">'+st.perm[k][view.qi].map(function(o,i){
       return '<button class="opt'+(a===o?' on':'')+'" onclick="App.setS('+o+')"><span class="let">'+LET[i]+'</span><span>'+esc(q[2][o])+'</span></button>';
@@ -1427,7 +1434,7 @@ function renderQ(){
       }).join('')+'</div></div>';
     }).join('')+'</div>';
   }
-  h += '<div class="ai-note">'+AI_NOTE+'</div></div>';
+  h += '</div>';
   $('qArea').innerHTML = h;
   var last = view.si===st.subjects.length-1 && view.qi===subj.q.length-1;
   $('btnPrev').disabled = view.si===0 && view.qi===0;
@@ -1825,8 +1832,34 @@ document.addEventListener('keydown', function(e){
 }, true);
 document.addEventListener('keyup', function(e){ if(testActive && (e.key||'').toLowerCase()==='printscreen'){ try{ navigator.clipboard && navigator.clipboard.writeText(AI_NOTE); }catch(x){} } }, true);
 
+
+/* ===== Мұғалім коды ===== */
+function fnv(str){ var h=0x811c9dc5; var b=unescape(encodeURIComponent(str)); for(var i=0;i<b.length;i++){ h^=b.charCodeAt(i); h=Math.imul(h,0x01000193)>>>0; } return h>>>0; }
+function ymd(d){ function p(n){return (n<10?'0':'')+n;} return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); }
+function dayCode(d){ return String(1000 + fnv(CONFIG.codeSalt+'|'+ymd(d)) % 9000); }
+function teacherScreen(){
+  document.body.classList.remove('secure');
+  var h='<div class="brand"><div class="brand-mark">'+icon('lock')+'</div>Мұғалім беті</div>';
+  h+='<h1 style="font-size:32px">Бүгінгі код</h1><p class="lead">Код күн сайын 00:00-де өздігінен ауысады. Оны сабақта оқушыларға айтасыз.</p>';
+  h+='<div id="tLogin"><label class="label" for="inPass">Мұғалім паролі</label><input id="inPass" class="field" type="password" autocomplete="current-password"><div id="passErr" class="err"></div><button class="btn btn-primary btn-wide" onclick="App.tLogin()">Кіру</button></div>';
+  h+='<div id="tCode" class="hidden"></div>';
+  h+='<button class="btn btn-ghost btn-wide" style="margin-top:12px" onclick="location.hash=\'\';location.reload()">'+icon('left')+'Тестке</button>';
+  $('scr-review').innerHTML=h; show('scr-review');
+  setTimeout(function(){ var i=$('inPass'); if(i){ i.focus(); i.onkeydown=function(e){ if(e.key==='Enter') tLogin(); }; } },50);
+}
+function tLogin(){
+  var v=$('inPass').value;
+  if(fnv(v)!==CONFIG.teacherPassHash){ $('passErr').textContent='Пароль қате'; return; }
+  var now=new Date(), tm=new Date(now.getTime()+86400000);
+  $('tLogin').classList.add('hidden');
+  var el=$('tCode'); el.classList.remove('hidden');
+  el.innerHTML='<div class="score-hero" style="text-align:center"><div class="k">'+dateStr(now.getTime()).slice(0,10)+'</div><div class="score-big" style="font-size:96px;letter-spacing:.08em">'+dayCode(now)+'</div></div>'+
+    '<div class="stat" style="margin-bottom:10px"><span>Ертеңгі код ('+dateStr(tm.getTime()).slice(0,10)+')</span><b>'+dayCode(tm)+'</b></div>';
+}
+
 /* ===== init ===== */
 function init(){
+  if(location.hash==='#teacher'){ teacherScreen(); return; }
   try{ localStorage.setItem('ent_t','1'); localStorage.removeItem('ent_t'); }catch(e){ storageOk=false; }
   if(!storageOk) $('storeWarn').classList.remove('hidden');
   try{ var pr=JSON.parse(localStorage.getItem(PKEY)||'null'); if(pr){ $('inName').value=pr.name||''; $('inClass').value=pr.cls||''; if(pr.combo!=null) chosen=pr.combo; } }catch(e){}
@@ -1836,10 +1869,11 @@ function init(){
   renderStart();
 }
 window.addEventListener('pagehide', function(){ save(); });
+window.addEventListener('hashchange', function(){ if(location.hash==='#teacher' && !testActive) location.reload(); });
 document.addEventListener('visibilitychange', function(){ if(document.hidden) save(); });
 
 document.body.classList.add('secure');
-window.App={ begin:begin, backToTest:backToTest, pick:function(i){chosen=i;renderCombos();$('startErr').textContent='';}, start:start, resume:resume,
+window.App={ tLogin:tLogin, begin:begin, backToTest:backToTest, pick:function(i){chosen=i;renderCombos();$('startErr').textContent='';}, start:start, resume:resume,
   goto:goto, move:move, setS:setS, setM:setM, setP:setP, openMap:openMap, askFinish:askFinish, finish:finish,
   closeModal:closeModal, review:review, back:function(){show('scr-result');}, newTest:newTest, reset:reset, home:home, openHist:openHist, askClear:askClear, clearHist:clearHist,
   sharePdf:sharePdf, downloadPdf:downloadPdf, waText:waText, _results:results, _st:function(){return st;} };
