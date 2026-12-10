@@ -419,6 +419,8 @@ body.guarded #wm{display:none}
 .opt.bad .let{background:#D92D20;color:#fff}
 .opt:disabled{cursor:default;color:var(--ink)}
 .qpane .qtext{font-size:20px}
+.qtext.code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:17px;font-weight:600}
+.qtext,.ctxtext,.opt span,.rv-q,.rv-o div,.mt-r span,.mt-row p{white-space:pre-wrap}
 .ctxtext img{margin-top:10px}
 .ctxtext{font-size:16px;line-height:1.55;max-height:46vh;overflow:auto;background:#fff;border-radius:10px;padding:12px 14px}
 .rv-ctx .ctxtext{max-height:none;margin-top:8px;background:var(--soft)}

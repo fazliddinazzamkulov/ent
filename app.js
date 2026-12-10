@@ -523,7 +523,7 @@ function txt(s){ return esc(s).replace(/\n/g,'<br>'); }
 function qBody(q){
   var h='';
   if(q.c) h+='<div class="ctxbox"><div class="ctx-title">Мәтін / контекст</div><div class="ctxtext">'+txt(q.c)+(q.ci?'<img class="qimg" src="'+q.ci+'" alt="Сурет" draggable="false">':'')+'</div></div>';
-  h+='<div class="qtext">'+txt(q.q)+'</div>';
+  h+='<div class="qtext'+(/Python|print\(|=SUM|=AVERAGE/.test(q.q)?' code':'')+'">'+txt(q.q)+'</div>';
   if(q.img) h+='<img class="qimg" src="'+q.img+'" alt="Сурет" draggable="false">';
   return h;
 }
