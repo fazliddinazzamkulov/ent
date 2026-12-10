@@ -1,0 +1,58 @@
+rules_version = '2';
+
+// ҰБТ сынақ: Firestore қауіпсіздік ережелері.
+// Firebase Console → Firestore Database → Rules бөліміне көшіріп, Publish басыңыз.
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function signedIn() { return request.auth != null; }
+
+    // Бас әкімші (поштасы config.js ішіндегі adminEmails-пен бірдей болсын)
+    function isOwner() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in ['ak.fazliddin@gmail.com'];
+    }
+    function hasProfile() { return exists(/databases/$(db)/documents/users/$(request.auth.uid)); }
+    function me() { return get(/databases/$(db)/documents/users/$(request.auth.uid)).data; }
+    function isAdmin() { return isOwner() || (signedIn() && hasProfile() && me().role == 'admin'); }
+    function isSchoolAdminOf(sid) {
+      return signedIn() && sid != null && hasProfile() && me().role == 'school' && me().schoolId == sid;
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin() || isSchoolAdminOf(resource.data.schoolId));
+
+      // Оқушы өз профилін бір рет ашады: рөлі мен тарифін өзі қоя алмайды
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.role == 'student'
+        && request.resource.data.plan.type == 'none'
+        && request.resource.data.plan.left == 0;
+
+      allow update: if isAdmin()
+        // аты мен сыныбын өзгерту
+        || (signedIn() && request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'cls', 'lastSeen']))
+        // сынақ басталғанда қалған сынақ саны 1-ге азаяды
+        || (signedIn() && request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['plan', 'lastSeen'])
+            && request.resource.data.plan.diff(resource.data.plan).affectedKeys().hasOnly(['left'])
+            && resource.data.plan.left > 0
+            && request.resource.data.plan.left == resource.data.plan.left - 1);
+
+      allow delete: if isAdmin();
+    }
+
+    match /results/{rid} {
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+      allow read: if signedIn()
+        && (resource.data.uid == request.auth.uid || isAdmin() || isSchoolAdminOf(resource.data.schoolId));
+      allow update, delete: if isAdmin();
+    }
+
+    match /schools/{sid} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+  }
+}
