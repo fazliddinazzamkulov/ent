@@ -20,7 +20,10 @@
 <body>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-calc" viewBox="0 0 24 24"><rect x="5" y="2.5" width="14" height="19" rx="3"/><path d="M8.5 6.5h7M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5v3.5M8.5 18h.01M12 18h.01"/></symbol>
+<symbol id="i-table" viewBox="0 0 24 24"><rect x="2.5" y="4" width="5" height="5" rx="1"/><rect x="16.5" y="4" width="5" height="5" rx="1"/><rect x="2.5" y="11" width="5" height="5" rx="1"/><rect x="9.5" y="11" width="5" height="5" rx="1"/><rect x="16.5" y="11" width="5" height="5" rx="1"/><path d="M6 19.5h12"/></symbol>
+<symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 016.5 3H20v15H6.5A2.5 2.5 0 004 20.5z"/><path d="M4 20.5A2.5 2.5 0 006.5 23H20v-5"/><path d="M9 8h7"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
   <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
   <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></symbol>
@@ -53,28 +56,32 @@
 <section id="scr-profile" class="wrap hidden"></section>
 
 <!-- START -->
-<section id="scr-start" class="wrap hidden"></section>
+<section id="scr-start" class="wrap wide hidden"></section>
+
+<!-- TRAIN -->
+<section id="scr-train" class="wrap wide hidden"></section>
 
 <!-- TEST -->
 <section id="scr-test" class="hidden">
-  <div class="topbar"><div class="topbar-in">
-    <div class="tb-row">
-      <div id="timer" class="timer"><svg class="icon"><use href="#i-clock"/></svg><span id="timerTxt">4:00:00</span></div>
+  <header class="tbar"><div class="tbar-in">
+    <div id="tabs" class="tabs"></div>
+    <div class="tb-tools">
+      <button class="toolbtn" data-t="calc" title="Калькулятор" onclick="App.tool('calc')"><svg class="icon"><use href="#i-calc"/></svg><span>Калькулятор</span></button>
+      <button class="toolbtn" data-t="pt" title="Менделеев кестесі" onclick="App.tool('pt')"><svg class="icon"><use href="#i-table"/></svg><span>Менделеев</span></button>
+      <div id="timer" class="timer"><svg class="icon"><use href="#i-clock"/></svg><span id="timerTxt">0:00:00</span><small>/ 4:00:00</small></div>
       <button class="finish-btn" onclick="App.askFinish()">Аяқтау</button>
     </div>
-    <div id="tabs" class="tabs"></div>
-  </div></div>
-  <div class="wrap" id="qArea"></div>
-  <div class="navbar"><div class="navbar-in">
-    <button class="btn btn-soft" id="btnPrev" onclick="App.move(-1)"><svg class="icon"><use href="#i-left"/></svg>Артқа</button>
-    <button class="mapbtn" onclick="App.openMap()" aria-label="Сұрақтар картасы"><svg class="icon"><use href="#i-grid"/></svg></button>
-    <button class="btn btn-primary" id="btnNext" onclick="App.move(1)">Келесі<svg class="icon"><use href="#i-right"/></svg></button>
-  </div></div>
+  </div></header>
+  <div class="tmain">
+    <div class="qpane" id="qArea"></div>
+    <aside class="apane" id="aPane"></aside>
+  </div>
+  <div id="tool" class="tool hidden"></div>
 </section>
 
 <!-- RESULT / REVIEW / STATS / PRICING -->
-<section id="scr-result" class="wrap hidden"></section>
-<section id="scr-review" class="wrap hidden"></section>
+<section id="scr-result" class="wrap wide hidden"></section>
+<section id="scr-review" class="wrap mid hidden"></section>
 <section id="scr-stats" class="wrap hidden"></section>
 <section id="scr-pricing" class="wrap hidden"></section>
 
@@ -90,7 +97,7 @@
 
 <script src="lib/html2canvas.min.js"></script>
 <script src="lib/jspdf.umd.min.js"></script>
-<script src="questions.js"></script>
+<script src="bank.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
