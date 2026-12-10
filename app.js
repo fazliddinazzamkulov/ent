@@ -10,7 +10,7 @@ var CONFIG = {
   school: '«ОРИОН» мектебі',
   durationMin: 240,
   passTotal: 50,
-  maxViolations: 5,                     // осынша рет шықса, тест автоматты аяқталады (0 = шектеусіз)
+  maxViolations: 0,                     // осынша рет шықса, тест автоматты аяқталады (0 = шектеусіз, тек тіркеледі)
   requireFullscreen: true,
   startCode: false,                     // true болса, тест мұғалімнің күндік кодымен ғана басталады
   codeOnlyInSchool: true,               // аккаунт режимінде код тек мектепке тіркелген оқушыдан сұралады
@@ -28,14 +28,10 @@ var myRes = [];            // оқушының бұлттағы нәтижеле
 var DAY = 86400000;
 
 var MANDATORY = ['hist','mlit','read'];
-var COMBOS = [
-  ['math','phys'], ['math','inf'], ['math','geo'],
-  ['bio','chem'], ['bio','geo'], ['whist','geo'],
-  ['kaz','kazlit'], ['rus','ruslit']
-];
+var COMBOS = [ ['math','phys'], ['chem','bio'], ['geo','whist'], ['kaz','kazlit'] ];
 var THRESH = {hist:5, mlit:3, read:3};
 var LET = ['A','B','C','D','E','F','G','H'];
-var KEY = 'ent_trial_v1';
+var KEY = 'ent_trial_v2';
 
 /* Пән белгісі: иконка, фон, түс */
 var SM = {
@@ -74,7 +70,7 @@ var RINGS = '<svg class="rings" viewBox="0 0 220 220" aria-hidden="true"><circle
 function initials(n){ var p=String(n||'?').trim().split(/\s+/); return ((p[0]||'?')[0]+((p[1]||'')[0]||'')).toUpperCase(); }
 function firstName(n){ var p=String(n||'').trim().split(/\s+/); return p.length>1 ? p[1] : (p[0]||''); }
 
-var HKEY = 'ent_history_v1', PKEY = 'ent_student_v1', QKEY = 'ent_pending_v1', HMAX = 50;
+var HKEY = 'ent_history_v2', PKEY = 'ent_student_v1', QKEY = 'ent_pending_v1', HMAX = 50;
 var viewingHist = false, storageOk = true;
 function save(){ if(viewingHist||!st) return; try{ localStorage.setItem(KEY, JSON.stringify(st)); }catch(e){ storageOk=false; } }
 function loadHist(){ try{ var h=JSON.parse(localStorage.getItem(HKEY)||'[]'); return Array.isArray(h)?h:[]; }catch(e){ return []; } }
@@ -88,7 +84,7 @@ function addToHist(x){
 }
 function load(){ try{ return JSON.parse(localStorage.getItem(KEY)||'null'); }catch(e){ return null; } }
 function shuffle(n){ var a=[]; for(var i=0;i<n;i++)a.push(i); for(var j=n-1;j>0;j--){var k=Math.floor(Math.random()*(j+1));var t=a[j];a[j]=a[k];a[k]=t;} return a; }
-var SCREENS = ['scr-auth','scr-profile','scr-start','scr-test','scr-result','scr-review','scr-stats','scr-pricing','scr-admin','scr-school','scr-report'];
+var SCREENS = ['scr-auth','scr-profile','scr-start','scr-train','scr-test','scr-result','scr-review','scr-stats','scr-pricing','scr-admin','scr-school','scr-report'];
 function show(id){ SCREENS.forEach(function(s){ var el=$(s); if(el) el.classList.toggle('hidden', s!==id); }); window.scrollTo(0,0); }
 function toast(msg){ var t=document.createElement('div'); t.className='toast'; t.textContent=msg; document.body.appendChild(t); setTimeout(function(){t.remove();},2600); }
 function fmtTime(sec){ sec=Math.max(0,Math.floor(sec)); var h=Math.floor(sec/3600), m=Math.floor(sec%3600/60), s=sec%60; return h+':'+(m<10?'0':'')+m+':'+(s<10?'0':'')+s; }
@@ -285,7 +281,7 @@ function resultDoc(R){
     viol:(st.viol||[]).length, violText:(st.viol||[]).length?violSummary():'', autoReason:st.autoReason||'',
     start:st.start, end:st.end||Date.now(), qv:qVersion(st.subjects),
     subjects:R.subjects.map(function(r){ return {key:r.key, name:r.name, score:r.score, max:r.max, thr:r.thr, pass:r.pass, right:r.right, partial:r.partial, wrong:r.wrong, empty:r.empty, marks:r.marks.map(function(m){return marks[m];}).join('')}; }),
-    state:JSON.stringify({subjects:st.subjects, ans:st.ans, combo:st.combo, start:st.start, end:st.end, viol:st.viol||[], autoReason:st.autoReason||''})
+    state:JSON.stringify({subjects:st.subjects, qs:st.qs, used:Math.round(st.used||0), ans:st.ans, combo:st.combo, start:st.start, end:st.end, viol:st.viol||[], autoReason:st.autoReason||''})
   };
 }
 function pending(){ try{ var p=JSON.parse(localStorage.getItem(QKEY)||'[]'); return Array.isArray(p)?p:[]; }catch(e){ return []; } }
@@ -313,68 +309,112 @@ function rFromDoc(d){
 }
 
 /* ===== басты бет ===== */
+/* ===== сұрақтар банкі: нұсқаларды араластыру ===== */
+var V = (window.ENT && window.ENT.V) || {};
+function pad2(n){ return (n<10?'0':'')+n; }
+function rnd(a){ return a[Math.floor(Math.random()*a.length)]; }
+function variantsFor(k){ return Object.keys(V).filter(function(v){ return V[v][k] && V[v][k].length; }); }
+function hasSubj(k){ return variantsFor(k).length>0; }
+function nOf(k){ var vs=variantsFor(k); return vs.length ? V[vs[0]][k].length : 0; }
+function imgOf(v,k,n){ return 'q/'+v+'/'+k+'_'+pad2(n)+'.webp'; }
+/* контекст: тарих 12–15 → 11, 17–20 → 16; оқу сауаттылығы жұп сұрақ → алдыңғы; бейіндік 27–30 → 26 */
+function ctxOf(k,n){
+  if(k==='hist'){ if(n>=12&&n<=15) return 11; if(n>=17&&n<=20) return 16; return 0; }
+  if(k==='read') return n%2===0 ? n-1 : 0;
+  if(k==='mlit') return 0;
+  return (n>=27&&n<=30) ? 26 : 0;
+}
+function buildQs(k){
+  var vs=variantsFor(k), n=nOf(k), out=[], i, b;
+  if(k==='hist'){
+    for(i=1;i<=10;i++) out.push(rnd(vs)+':'+i);
+    b=rnd(vs); for(i=11;i<=15;i++) out.push(b+':'+i);
+    b=rnd(vs); for(i=16;i<=20;i++) out.push(b+':'+i);
+  } else if(k==='read'){
+    for(i=1;i<=n;i+=2){ b=rnd(vs); out.push(b+':'+i); if(i+1<=n) out.push(b+':'+(i+1)); }
+  } else if(k==='mlit'){
+    for(i=1;i<=n;i++) out.push(rnd(vs)+':'+i);
+  } else {
+    for(i=1;i<=25;i++) out.push(rnd(vs)+':'+i);
+    b=rnd(vs); for(i=26;i<=30;i++) out.push(b+':'+i);
+    for(i=31;i<=n;i++) out.push(rnd(vs)+':'+i);
+  }
+  return out;
+}
+/* q = [түрі, сурет, -, кілт, контекст суреті, нұсқа, кітапшадағы нөмір] */
+function qOf(k,id){
+  var p=String(id).split(':'), v=p[0], n=+p[1], it=V[v]&&V[v][k]&&V[v][k][n-1];
+  if(!it) return null;
+  var c=ctxOf(k,n);
+  return [Array.isArray(it[0])?'m':'s', imgOf(v,k,n), null, it[0], c?imgOf(v,k,c):null, v, n];
+}
+function bind(s){
+  if(!s || !s.qs || !s.subjects) return false;
+  for(var i=0;i<s.subjects.length;i++){
+    var k=s.subjects[i]; if(!S[k] || !s.qs[k]) return false;
+    var arr=s.qs[k].map(function(id){ return qOf(k,id); });
+    if(arr.some(function(q){ return !q; })) return false;
+    S[k].q=arr;
+  }
+  return true;
+}
+
 var chosen = null;
 function comboCards(){
-  var i = chosen==null ? 0 : chosen;
-  var h='<div class="car-head"><div><h2>Бейіндік пәндер</h2><p class="small muted">'+(i+1)+' / '+COMBOS.length+', таңдау үшін басыңыз</p></div>';
-  h+='<button class="arrow" aria-label="Алдыңғы" onclick="App.carMove(-1)" '+(i<=0?'disabled':'')+'>'+icon('left')+'</button>';
-  h+='<button class="arrow" aria-label="Келесі" onclick="App.carMove(1)" '+(i>=COMBOS.length-1?'disabled':'')+'>'+icon('right')+'</button></div>';
-  h+='<div class="car-vp" role="radiogroup" aria-label="Бейіндік пәндер"><div class="car-track" id="carTrack" style="transform:translateX(-'+(i*252)+'px)">';
-  COMBOS.forEach(function(c,k){
-    var ok=S[c[0]]&&S[c[1]], on=chosen===k;
-    h+='<button class="combo'+(on?' on':'')+'" role="radio" aria-checked="'+on+'" '+(ok?'':'disabled')+' onclick="App.pick('+k+')">';
+  return COMBOS.map(function(c,k){
+    var ok=hasSubj(c[0])&&hasSubj(c[1]), on=chosen===k;
+    var h='<button class="combo'+(on?' on':'')+'" role="radio" aria-checked="'+on+'" '+(ok?'':'disabled')+' onclick="App.pick('+k+')">';
     h+='<span class="row" style="gap:10px">'+sIc(c[0],true)+'<b>'+esc(subjName(c[0]))+'</b></span>';
     h+='<span class="row" style="gap:10px">'+sIc(c[1],true)+'<b>'+esc(subjName(c[1]))+'</b></span>';
     h+='<span class="cfoot">40 + 40 сұрақ<span class="tick">'+(on?'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>':'')+'</span></span></button>';
-  });
-  h+='</div></div><div class="dots" aria-hidden="true">'+COMBOS.map(function(_,k){return '<i class="'+(k===i?'on':'')+'"></i>';}).join('')+'</div>';
-  return h;
+    return h;
+  }).join('');
 }
 function renderCombos(){ var el=$('combos'); if(el) el.innerHTML=comboCards(); var b=$('btnStart'); if(b) b.innerHTML='Тестті бастау<small>'+(chosen==null?'бейіндік пәндерді таңдаңыз':esc(comboName(chosen)))+'</small>'; }
 function pick(i){ chosen=i; try{ var pr=JSON.parse(localStorage.getItem(PKEY)||'{}'); pr.combo=i; localStorage.setItem(PKEY, JSON.stringify(pr)); }catch(e){} renderCombos(); var e=$('startErr'); if(e) e.textContent=''; }
 function carMove(d){ var i=(chosen==null?0:chosen)+d; if(i<0||i>=COMBOS.length) return; pick(i); }
 
 function histItems(list, local){
-  return list.slice(0,5).map(function(a){
-    var sc = local ? scoreOf(a) : a, nm = local ? (a.name+', '+a.cls) : (a.comboName||'');
+  return list.slice(0,6).map(function(a){
+    var sc = local ? scoreOf(a) : a; if(!sc) return '';
+    var nm = local ? (a.name+', '+a.cls) : (a.comboName||'');
     var sub = local ? (dateStr(a.end||a.start)+', '+comboName(a.combo)) : dateStr(a.end||a.start);
     var id = local ? a.start : '\''+a.id+'\'';
-    return '<button class="hist-i" onclick="App.openHist('+id+')"><div><b>'+esc(nm)+'</b><small>'+esc(sub)+((a.viol&&(a.viol.length||a.viol>0))?', ереже бұзу: '+(a.viol.length||a.viol):'')+'</small></div><strong class="'+(sc.pass?'':'no')+'">'+sc.total+'<span> / '+sc.max+'</span></strong></button>';
+    return '<button class="hist-i" onclick="App.openHist('+id+')"><div><b>'+esc(nm)+'</b><small>'+esc(sub)+'</small></div><strong class="'+(sc.pass?'':'no')+'">'+sc.total+'<span> / '+sc.max+'</span></strong></button>';
   }).join('');
 }
+function homeBar(){
+  var h='<header class="hbar"><a class="brand" href="#" aria-label="Басты бет">'+BRAND+'</a><nav class="hnav"><a href="#train">'+icon('book')+'<span>Тарих жаттығуы</span></a><a href="#stats">'+icon('chart')+'<span>Статистика</span></a>';
+  if(CLOUD && prof){
+    if(isAdmin()) h+='<a href="#admin">'+icon('shield')+'<span>Әкімші</span></a>';
+    else if(isSchoolAdmin()) h+='<a href="#school">'+icon('school')+'<span>Мектеп</span></a>';
+    h+='</nav><button class="avatar" onclick="App.account()" aria-label="Менің аккаунтым">'+esc(initials(prof.name))+'</button>';
+  } else h+='</nav>';
+  return h+'</header>';
+}
 function renderStart(){
-  if(st && !st.finished && remaining()<=0){ st.finished=true; st.end=st.start+CONFIG.durationMin*60000; save(); addToHist(st); }
   var a=access();
-  var h='<div class="top"><div class="brand">'+BRAND+'</div><div class="top-r">';
-  if(CLOUD && prof){
-    if(isAdmin()) h+='<a class="iconbtn" href="#admin" aria-label="Әкімші">'+icon('shield')+'</a>';
-    else if(isSchoolAdmin()) h+='<a class="iconbtn" href="#school" aria-label="Мектеп әкімшісі">'+icon('school')+'</a>';
-    h+='<button class="avatar" onclick="App.account()" aria-label="Менің аккаунтым">'+esc(initials(prof.name))+'</button>';
-  } else h+='<a class="iconbtn" href="#stats" aria-label="Статистика">'+icon('chart')+'</a>';
-  h+='</div></div>';
+  var h=homeBar();
   if(!storageOk) h+='<div class="warn">Бұл браузер жауаптарды сақтай алмайды (жасырын режим болуы мүмкін). Тестті кәдімгі режимде ашыңыз.</div>';
-  if(CLOUD && prof){
-    h+='<div><h1>Сәлем, '+esc(firstName(prof.name))+'</h1><p class="sub">'+esc(prof.cls)+' сынып, '+esc(prof.schoolName||'жеке оқушы')+'</p></div>';
-    h+='<a class="plan" href="#pricing"><span class="ic s" style="background:'+(a.ok?'#DCFAE6;color:#067647':'#FDE8E8;color:#B42318')+'">'+icon(a.ok?'check':'lock')+'</span><div style="flex:1"><b>'+esc(a.label)+'</b><span>'+esc(a.sub||'')+'</span></div>'+icon('right')+'</a>';
-  }
-  if(st && !st.finished){
-    h+='<div class="card" style="background:var(--blue-t)"><div class="row-sb"><div><b>Аяқталмаған тест бар</b><div class="small muted">'+esc(comboName(st.combo))+', жауаптар сақталған</div></div><button class="btn btn-primary btn-sm" onclick="App.resume()">Жалғастыру</button></div></div>';
-  }
-  h+='<section class="hero">'+RINGS+'<h2>ҰБТ форматындағы сынақ тест</h2><p>Нақты ҰБТ сияқты: 5 пән, уақыт шектеулі. '+(CLOUD?'Нәтиже мұғаліміңізге өзі көрінеді.':'Соңында нәтиже мұғалімге жіберіледі.')+'</p>';
+  h+='<div class="hgrid"><main class="hmain">';
+  if(CLOUD && prof) h+='<div><h1>Сәлем, '+esc(firstName(prof.name))+'</h1><p class="sub">'+esc(prof.cls)+' сынып, '+esc(prof.schoolName||'жеке оқушы')+'</p></div>';
+  h+='<section class="hero hero-pc">'+RINGS+'<h2>ҰБТ форматындағы сынақ тест</h2><p>Сұрақтар нақты ҰБТ кітапшаларынан алынған. Әр оқушыға сұрақтар әртүрлі нұсқалардан аралас беріледі.</p>';
   h+='<div class="facts"><div class="fact"><b>120</b><span>сұрақ</span></div><div class="fact"><b>240</b><span>минут</span></div><div class="fact"><b>140</b><span>балл</span></div></div></section>';
   if(!CLOUD){
-    h+='<div class="card"><div class="row2"><label class="label">Аты-жөніңіз<input id="inName" class="field" placeholder="Тегі, аты" autocomplete="name"></label><label class="label">Сынып<input id="inClass" class="field" placeholder="11 А"></label></div></div>';
+    h+='<div class="card"><h2>Оқушы</h2><div class="row2"><label class="label">Аты-жөніңіз<input id="inName" class="field" placeholder="Тегі, аты" autocomplete="name"></label><label class="label">Сынып<input id="inClass" class="field" placeholder="11 А"></label></div></div>';
   }
-  h+='<div class="card"><h2>Міндетті пәндер</h2>';
-  MANDATORY.forEach(function(k){ h+='<div class="row" style="min-height:48px">'+sIc(k)+'<span style="flex:1">'+esc(subjName(k))+'</span><span class="small muted">'+(S[k]?S[k].q.length:0)+' сұрақ</span></div>'; });
-  h+='</div>';
-  h+='<div class="card" id="combos" style="overflow:hidden;gap:14px"></div>';
+  h+='<div class="card"><div><h2>Бейіндік пәндер</h2><p class="small muted">Міндетті үш пән (тарих, оқу сауаттылығы, мат. сауаттылық) өзі қосылады</p></div><div class="cgrid" id="combos" role="radiogroup" aria-label="Бейіндік пәндер"></div></div>';
   h+='<div id="startErr" class="err"></div>';
-  h+='<button class="btn btn-primary btn-wide btn-2l" id="btnStart" style="height:58px" onclick="App.start()"></button>';
+  h+='<button class="btn btn-primary btn-wide btn-2l" id="btnStart" style="height:62px" onclick="App.start()"></button>';
+  h+='</main><aside class="hside">';
+  if(CLOUD && prof) h+='<a class="plan" href="#pricing"><span class="ic s" style="background:'+(a.ok?'#DCFAE6;color:#067647':'#FDE8E8;color:#B42318')+'">'+icon(a.ok?'check':'lock')+'</span><div style="flex:1"><b>'+esc(a.label)+'</b><span>'+esc(a.sub||'')+'</span></div>'+icon('right')+'</a>';
+  h+='<div class="card train-card"><div class="row" style="gap:12px">'+sIc('hist')+'<div><h2>Қазақстан тарихы: жаттығу</h2><p class="small muted">Жылдам режим: жауап бірден тексеріледі, нәтиже соңында шығады.</p></div></div><div class="row" style="gap:8px"><a class="btn btn-soft btn-sm" style="flex:1" href="#train/10">10 сұрақ</a><a class="btn btn-soft btn-sm" style="flex:1" href="#train/20">20 сұрақ</a><a class="btn btn-soft btn-sm" style="flex:1" href="#train/40">40 сұрақ</a></div></div>';
+  h+='<div class="card"><h2>Міндетті пәндер</h2>';
+  MANDATORY.forEach(function(k){ h+='<div class="row" style="min-height:44px">'+sIc(k,true)+'<span style="flex:1">'+esc(subjName(k))+'</span><span class="small muted">'+nOf(k)+' сұрақ</span></div>'; });
+  h+='</div>';
   var list = CLOUD ? myRes : loadHist();
-  if(list.length){
-    h+='<div class="card"><div class="row-sb"><h2>Нәтижелерім</h2><a class="linkbtn" href="#stats">Статистика</a></div><div class="hist">'+histItems(list, !CLOUD)+'</div></div>';
-  }
+  if(list.length) h+='<div class="card"><div class="row-sb"><h2>Нәтижелерім</h2><a class="linkbtn" href="#stats">Барлығы</a></div><div class="hist">'+histItems(list, !CLOUD)+'</div></div>';
+  h+='</aside></div>';
   $('scr-start').innerHTML=h;
   if(!CLOUD){ try{ var pr=JSON.parse(localStorage.getItem(PKEY)||'null'); if(pr){ $('inName').value=pr.name||''; $('inClass').value=pr.cls||''; } }catch(e){} }
   renderCombos();
@@ -390,22 +430,16 @@ function start(){
   }
   if(chosen===null){ err.textContent='Бейіндік пәндерді таңдаңыз'; return; }
   if(CLOUD && !access().ok){ location.hash='#pricing'; return; }
-  if(st && !st.finished){ err.textContent='Алдымен аяқталмаған тестті жалғастырыңыз'; return; }
-  openModal('<h3>Тест ережесі</h3><p>Тест нақты ҰБТ сияқты қатаң режимде өтеді.</p><div class="rules">'+
-    '<div class="rule">'+icon('max')+'<span>Тест <b>толық экранда</b> ғана жүреді.</span></div>'+
-    '<div class="rule">'+icon('lock')+'<span>Мәтінді көшіруге, басқа бетке не қосымшаға өтуге болмайды.</span></div>'+
-    '<div class="rule">'+icon('shield')+'<span>Әр шығу тіркеледі және мұғалімге көрінеді. '+(CONFIG.maxViolations?CONFIG.maxViolations+' рет шықсаңыз, тест автоматты аяқталады.':'')+'</span></div>'+
+  openModal('<h3>Тест ережесі</h3><p>Тест нақты ҰБТ сияқты өтеді: 5 пән, 120 сұрақ, 240 минут.</p><div class="rules">'+
+    '<div class="rule">'+icon('max')+'<span>Тест <b>толық экранда</b> жүреді. Толық экраннан шықсаңыз, сұрақтар жасырылады және уақыт тоқтайды.</span></div>'+
+    '<div class="rule">'+icon('lock')+'<span>Мәтінді көшіруге болмайды. Әр шығу тіркеледі және мұғалімге көрінеді.</span></div>'+
+    '<div class="rule">'+icon('redo')+'<span>Бетті байқаусыз жаңартсаңыз, жауаптар сақталады: тест тоқтаған жерінен жалғасады.</span></div>'+
+    '<div class="rule">'+icon('calc')+'<span>Тест ішінде калькулятор мен Менделеев кестесі бар.</span></div>'+
     (access().kind==='personal'?'<div class="rule">'+icon('tag')+'<span>Тарифіңізден 1 сынақ алынады.</span></div>':'')+
-    '</div>'+(fsSupported()?'':'<div class="fsnote">Бұл құрылғыда толық экран қолдау таппайды (мысалы, iPhone). Тест бәрібір қатаң режимде жүреді: экраннан әр шығу тіркеледі.</div>')+
-    (needCode()?'<label class="label" for="inCode" style="margin-top:18px">Мұғалім коды</label><input id="inCode" class="field code-in" inputmode="numeric" maxlength="4" placeholder="• • • •" autocomplete="off"><div id="codeErr" class="err" style="margin-top:8px"></div>':'')+
+    '</div>'+(fsSupported()?'':'<div class="fsnote">Бұл құрылғыда толық экран қолдау таппайды (мысалы, iPhone). Тест бәрібір жүреді: экраннан әр шығу тіркеледі.</div>')+
     '<div class="acts"><button class="btn btn-primary" id="btnBegin" onclick="App.begin()">'+icon('max')+'Толық экранда бастау</button><button class="btn btn-soft" onclick="App.closeModal()">Болдырмау</button></div>');
 }
 function begin(){
-  if(needCode()){
-    var c=($('inCode')||{}).value||'';
-    c=c.replace(/\D/g,'');
-    if(c!==dayCode(new Date())){ $('codeErr').textContent = c.length<4 ? 'Мұғалім айтқан 4 таңбалы кодты жазыңыз' : 'Код қате. Мұғалімнен сұраңыз.'; return; }
-  }
   var a=access();
   var name, cls;
   if(CLOUD){ name=prof.name; cls=prof.cls; }
@@ -418,13 +452,10 @@ function begin(){
     closeModal();
     var subjects = MANDATORY.concat(COMBOS[chosen]);
     viewingHist=false;
-    st = { v:1, viol:[], name:name, cls:cls, combo:chosen, subjects:subjects, start:Date.now(), end:null,
-           perm:{}, ans:{}, finished:false, uid:user?user.uid:null };
-    subjects.forEach(function(k){
-      st.perm[k] = S[k].q.map(function(q){ return q[0]==='p' ? shuffle(q[3].length) : shuffle(q[2].length); });
-      st.ans[k] = S[k].q.map(function(){ return null; });
-    });
-    save();
+    st = { v:2, viol:[], name:name, cls:cls, combo:chosen, subjects:subjects, start:Date.now(), end:null, used:0,
+           qs:{}, ans:{}, view:{si:0,qi:0}, finished:false, uid:user?user.uid:null };
+    subjects.forEach(function(k){ st.qs[k]=buildQs(k); st.ans[k]=st.qs[k].map(function(){ return null; }); });
+    bind(st); save();
     view = {si:0, qi:0};
     openTest();
   };
@@ -443,27 +474,44 @@ function begin(){
 }
 
 function resume(){
-  view={si:0,qi:0}; viewingHist=false; if(!st) st=load(); if(!st) return;
+  viewingHist=false;
+  if(!st){ st=load(); if(!st || !bind(st)){ st=null; renderStart(); return; } }
+  bind(st);
   if(st.finished){ showResult(); return; }
-  enterFs(); addViol('reload'); openTest();
+  view = st.view || {si:0,qi:0};
+  if(view.si>=st.subjects.length) view={si:0,qi:0};
+  openTest();
 }
 
-/* ===== test ===== */
+/* ===== тест ===== */
+var lastTick=0;
 function openTest(){
   show('scr-test');
   secureOn();
   renderTabs(); renderQ();
+  lastTick=Date.now();
   clearInterval(timerId); tick(); timerId=setInterval(tick,1000);
+  prefetchAll();
 }
-function remaining(){ return CONFIG.durationMin*60 - (Date.now()-st.start)/1000; }
+function prefetchAll(){
+  var list=[], seen={};
+  st.subjects.forEach(function(k){ S[k].q.forEach(function(q){ [q[1],q[4]].forEach(function(u){ if(u && !seen[u]){ seen[u]=1; list.push(u); } }); }); });
+  var i=0;
+  function next(){ if(i>=list.length) return; var im=new Image(); im.onload=im.onerror=next; im.src=list[i++]; }
+  next(); next(); next();
+}
+function remaining(){ return CONFIG.durationMin*60 - (st.used||0); }
 function tick(){
-  var r = remaining();
-  $('timerTxt').textContent = fmtTime(r);
+  var now=Date.now(), d=(now-lastTick)/1000; lastTick=now;
+  if(testActive && !guardOpen && !document.hidden && d>0 && d<5){ st.used=(st.used||0)+d; save(); }
+  var r=remaining();
+  $('timerTxt').textContent = fmtTime(st.used||0);
   $('timer').classList.toggle('low', r<600);
+  $('timer').title='Қалған уақыт: '+fmtTime(r);
   if(r<=0){ clearInterval(timerId); finish(true); }
 }
 function answered(k){ return st.ans[k].filter(isAnswered).length; }
-function isAnswered(a){ if(a===null||a===undefined) return false; if(Array.isArray(a)) return a.some(function(x){return x!==null&&x!==undefined;}) ; return true; }
+function isAnswered(a){ if(a===null||a===undefined) return false; if(Array.isArray(a)) return a.length>0; return true; }
 function renderTabs(){
   $('tabs').innerHTML = st.subjects.map(function(k,i){
     return '<button class="tab'+(i===view.si?' on':'')+'" onclick="App.goto('+i+',0)"><i style="background:'+sm(k)[3]+'"></i>'+esc(S[k].short||S[k].name)+'<em>'+answered(k)+'/'+S[k].q.length+'</em></button>';
@@ -471,60 +519,50 @@ function renderTabs(){
   var on = $('tabs').querySelector('.on'); if(on && on.scrollIntoView) on.scrollIntoView({inline:'center',block:'nearest'});
 }
 function typeLabel(q){
-  if(q[0]==='m') return '2 балл, бірнеше жауап';
-  if(q[0]==='p') return '2 балл, сәйкестік';
-  return '1 балл';
+  if(q[0]==='m') return '2 балл, бір немесе бірнеше дұрыс жауап';
+  return '1 балл, бір дұрыс жауап';
+}
+function qImgs(q){
+  var h='';
+  if(q[4]) h+='<div class="ctxbox"><div class="ctx-title">Мәтін / контекст</div><div class="ctxscroll"><img src="'+q[4]+'" alt="Контекст" draggable="false"></div></div>';
+  h+='<img class="qimg" src="'+q[1]+'" alt="Сұрақ" draggable="false" onerror="this.classList.add(\'broken\')">';
+  return h;
 }
 function renderQ(){
   var k = st.subjects[view.si], subj = S[k], q = subj.q[view.qi], a = st.ans[k][view.qi];
-  var h = '<div class="qcard"><div class="qhead">'+sIc(k)+'<div class="ttl"><b>'+esc(subj.name)+'</b><span>'+typeLabel(q)+'</span></div><span class="qcount"><b>'+(view.qi+1)+'</b> / '+subj.q.length+'</span></div>';
-  h += '<div class="qstrip" id="qstrip" aria-label="Бөлімдегі сұрақтар">'+subj.q.map(function(_,i){
-    var c = i===view.qi ? ' cur' : (isAnswered(st.ans[k][i]) ? ' done' : '');
-    return '<button class="qn'+c+'" onclick="App.goto('+view.si+','+i+')" aria-label="'+(i+1)+'-сұрақ">'+(i+1)+'</button>';
-  }).join('')+'</div>';
-  if(q[0]==='s' && q[4] && subj.ctx && subj.ctx[q[4]]){
-    h += '<div class="ctx"><div class="ctx-title">Мәтін / жағдаят</div>'+subj.ctx[q[4]]+'</div>';
-  }
-  h += '<div class="qtext">'+esc(q[1])+'</div>';
-  if(q[0]==='s'){
-    h += '</div><div class="opts">'+st.perm[k][view.qi].map(function(o,i){
-      return '<button class="opt'+(a===o?' on':'')+'" onclick="App.setS('+o+')"><span class="let">'+LET[i]+'</span><span>'+esc(q[2][o])+'</span></button>';
-    }).join('')+'</div>';
-  } else if(q[0]==='m'){
-    var arr = a||[];
-    h += '<div class="hint">Бір немесе бірнеше дұрыс жауапты таңдаңыз (ең көбі 3)</div></div><div class="opts">'+st.perm[k][view.qi].map(function(o,i){
-      return '<button class="opt multi'+(arr.indexOf(o)>=0?' on':'')+'" onclick="App.setM('+o+')"><span class="let">'+LET[i]+'</span><span>'+esc(q[2][o])+'</span></button>';
-    }).join('')+'</div>';
-  } else {
-    var arr2 = a||[], pm = st.perm[k][view.qi];
-    h += '<div class="hint">Әр элементке сәйкес жауапты таңдаңыз</div><div class="mt-right">'+pm.map(function(ri,i){
-      return '<div class="mt-r"><b>'+LET[i]+'</b><span>'+esc(q[3][ri])+'</span></div>';
-    }).join('')+'</div></div><div class="mt-left">'+q[2].map(function(l,li){
-      return '<div class="mt-row"><p>'+(li+1)+'. '+esc(l)+'</p><div class="mt-ch">'+pm.map(function(ri,i){
-        return '<button class="'+(arr2[li]===ri?'on':'')+'" onclick="App.setP('+li+','+ri+')">'+LET[i]+'</button>';
-      }).join('')+'</div></div>';
-    }).join('')+'</div>';
-  }
+  st.view={si:view.si, qi:view.qi}; save();
+  var h = '<div class="qhead">'+sIc(k)+'<div class="ttl"><b>'+esc(subj.name)+'</b><span>'+typeLabel(q)+'</span></div><span class="qcount"><b>'+(view.qi+1)+'</b> / '+subj.q.length+'</span></div>';
+  h += qImgs(q);
   $('qArea').innerHTML = h;
-  var strip=$('qstrip'), cur=strip && strip.querySelector('.cur');
-  if(cur) strip.scrollLeft = Math.max(0, cur.offsetLeft - strip.offsetLeft - 20 - 2*52);
+  var nOpt = q[0]==='m' ? 6 : 4, arr = q[0]==='m' ? (a||[]) : null;
+  var p = '<div class="acard"><div class="row-sb"><b>'+(view.qi+1)+'-сұрақтың жауабы</b><span class="small muted">'+(q[0]==='m'?'ең көбі 3':'')+'</span></div>';
+  p += '<div class="letters'+(nOpt===6?' six':'')+'">';
+  for(var i=0;i<nOpt;i++){
+    var on = q[0]==='m' ? arr.indexOf(i)>=0 : a===i;
+    p += '<button class="lbtn'+(on?' on':'')+'" onclick="App.'+(q[0]==='m'?'setM':'setS')+'('+i+')" aria-pressed="'+on+'">'+LET[i]+'</button>';
+  }
+  p += '</div>';
+  if(isAnswered(a)) p += '<button class="linkbtn" style="align-self:flex-start" onclick="App.clearA()">Жауапты өшіру</button>';
   var last = view.si===st.subjects.length-1 && view.qi===subj.q.length-1;
-  $('btnPrev').disabled = view.si===0 && view.qi===0;
-  $('btnNext').innerHTML = last ? 'Аяқтау'+icon('check') : 'Келесі'+icon('right');
+  p += '<div class="navrow"><button class="btn btn-soft" onclick="App.move(-1)" '+(view.si===0&&view.qi===0?'disabled':'')+'>'+icon('left')+'Артқа</button><button class="btn btn-primary" onclick="App.move(1)">'+(last?'Аяқтау'+icon('check'):'Келесі'+icon('right'))+'</button></div></div>';
+  p += '<div class="acard"><div class="row-sb"><b>'+esc(subj.short||subj.name)+'</b><span class="small muted tnum">'+answered(k)+' / '+subj.q.length+' жауап</span></div><div class="qgrid">';
+  subj.q.forEach(function(_,i){
+    var c = i===view.qi ? ' cur' : (isAnswered(st.ans[k][i]) ? ' done' : '');
+    p += '<button class="'+c+'" onclick="App.goto('+view.si+','+i+')" aria-label="'+(i+1)+'-сұрақ">'+(i+1)+'</button>';
+  });
+  p += '</div><div class="legend"><span><i style="background:var(--blue)"></i>жауап берілген</span><span><i style="background:var(--ink)"></i>қазіргі</span></div></div>';
+  $('aPane').innerHTML = p;
+  var qp=$('qArea'); if(qp) qp.scrollTop=0;
 }
-function setS(o){ var k=st.subjects[view.si]; st.ans[k][view.qi]=o; save(); renderQ(); renderTabs(); }
+function setS(o){ var k=st.subjects[view.si]; st.ans[k][view.qi] = st.ans[k][view.qi]===o ? null : o; save(); renderQ(); renderTabs(); }
 function setM(o){
   var k=st.subjects[view.si]; var arr=(st.ans[k][view.qi]||[]).slice();
   var i=arr.indexOf(o);
-  if(i>=0) arr.splice(i,1); else { if(arr.length>=3){ toast('Ең көбі 3 жауап таңдауға болады'); return; } arr.push(o); }
+  if(i>=0) arr.splice(i,1); else { if(arr.length>=3){ toast('Ең көбі 3 жауап таңдауға болады'); return; } arr.push(o); arr.sort(); }
   st.ans[k][view.qi]=arr.length?arr:null; save(); renderQ(); renderTabs();
 }
-function setP(li,ri){
-  var k=st.subjects[view.si], q=S[k].q[view.qi];
-  var arr=(st.ans[k][view.qi]||q[2].map(function(){return null;})).slice();
-  arr[li] = arr[li]===ri ? null : ri;
-  st.ans[k][view.qi]=arr; save(); renderQ(); renderTabs();
-}
+function clearA(){ var k=st.subjects[view.si]; st.ans[k][view.qi]=null; save(); renderQ(); renderTabs(); }
+function setP(){}
 function move(d){
   var k=st.subjects[view.si], n=S[k].q.length;
   if(d>0){
@@ -558,21 +596,17 @@ function askFinish(){
   openModal('<h3>Тестті аяқтайсыз ба?</h3><p>'+(left? 'Жауап берілмеген сұрақтар: <b style="color:#101828">'+left+'</b>. ':'Барлық сұраққа жауап бердіңіз. ')+'Аяқтағаннан кейін жауаптарды өзгерту мүмкін емес.</p><div class="acts"><button class="btn btn-primary" onclick="App.finish()">Иә, аяқтау</button><button class="btn btn-soft" onclick="App.closeModal()">Тестке оралу</button></div>');
 }
 
-/* ===== scoring ===== */
+/* ===== баллдар ===== */
 function scoreQ(q,a){
   if(q[0]==='s') return a===q[3]?1:0;
-  if(q[0]==='m'){
-    var sel=a||[], cor=q[3], err=0;
-    if(!sel.length) return 0;
-    cor.forEach(function(c){ if(sel.indexOf(c)<0) err++; });
-    sel.forEach(function(x){ if(cor.indexOf(x)<0) err++; });
-    return err===0?2:(err===1?1:0);
-  }
-  var arr=a||[], e=0, any=false;
-  q[4].forEach(function(c,i){ if(arr[i]!==null&&arr[i]!==undefined) any=true; if(arr[i]!==c) e++; });
-  if(!any) return 0;
-  return e===0?2:(e===1?1:0);
+  var sel=a||[], cor=q[3], err=0;
+  if(!sel.length) return 0;
+  cor.forEach(function(c){ if(sel.indexOf(c)<0) err++; });
+  sel.forEach(function(x){ if(cor.indexOf(x)<0) err++; });
+  return err===0?2:(err===1?1:0);
 }
+function letters(q,a){ if(a===null||a===undefined) return '—'; if(q[0]==='s') return LET[a]; return a.length? a.map(function(x){return LET[x];}).join('') : '—'; }
+function keyLetters(q){ return q[0]==='s' ? LET[q[3]] : q[3].map(function(x){return LET[x];}).join(''); }
 function results(){
   var out={total:0, max:0, subjects:[], allPass:true, right:0, partial:0, wrong:0, empty:0};
   st.subjects.forEach(function(k){
@@ -590,16 +624,17 @@ function results(){
     out.subjects.push(r);
   });
   out.pass = out.allPass && out.total>=CONFIG.passTotal;
-  out.dur = ((st.end||Date.now())-st.start)/1000;
+  out.dur = st.used!=null ? st.used : ((st.end||Date.now())-st.start)/1000;
   return out;
 }
 
-/* ===== finish & results ===== */
+/* ===== аяқтау және нәтиже ===== */
 function finish(auto){
   clearInterval(timerId);
-  secureOff();
+  secureOff(); closeTool();
   if(auto==='viol') st.autoReason='viol';
-  st.finished=true; st.end=Math.min(Date.now(), st.start+CONFIG.durationMin*60000);
+  st.finished=true; st.end=Date.now();
+  if((st.used||0)>CONFIG.durationMin*60) st.used=CONFIG.durationMin*60;
   save(); addToHist(st); closeModal();
   if(auto===true) toast('Уақыт бітті. Тест аяқталды.');
   if(auto==='viol') toast('Ереже '+CONFIG.maxViolations+' рет бұзылды. Тест аяқталды.');
@@ -612,7 +647,7 @@ function bubbles(R){
   return R.subjects.map(function(r){
     var c=sm(r.key)[3], b='';
     for(var i=0;i<r.max;i++) b+='<i'+(i<r.score?' style="background:'+c+'"':'')+'></i>';
-    return '<div class="bub-s"><div class="row" style="gap:10px">'+sIc(r.key,true)+'<span style="flex:1;font-weight:600;font-size:15px">'+esc(r.name)+'</span><b class="tnum">'+r.score+'<span class="muted small" style="font-weight:500"> / '+r.max+'</span></b></div><div class="bubs" role="img" aria-label="'+esc(r.name)+': '+r.score+' балл, '+r.max+' балдан">'+b+'</div></div>';
+    return '<div class="bub-s"><div class="row" style="gap:10px">'+sIc(r.key,true)+'<span style="flex:1;font-weight:600;font-size:15px">'+esc(r.name)+'</span><span class="pill '+(r.pass?'p-ok':'p-bad')+'">'+(r.pass?'өтті':'өтпеді')+'</span><b class="tnum">'+r.score+'<span class="muted small" style="font-weight:500"> / '+r.max+'</span></b></div><div class="bubs" role="img" aria-label="'+esc(r.name)+': '+r.score+' балл, '+r.max+' балдан">'+b+'</div></div>';
   }).join('');
 }
 function showResult(){
@@ -623,28 +658,37 @@ function showResult(){
 }
 function renderResult(R, m){
   var h='<div class="top"><div class="row" style="gap:12px"><button class="iconbtn" onclick="App.home()" aria-label="Басты бет">'+icon('left')+'</button><b style="font-size:18px;letter-spacing:-.01em">Сынақ нәтижесі</b></div></div>';
+  h+='<div class="rgrid"><div class="rmain">';
   h+='<div class="card" style="gap:14px"><span class="muted" style="font-size:15px">'+esc(m.name)+', '+esc(m.cls)+' сынып'+(m.end?', '+dateStr(m.end):'')+'</span>';
-  h+='<div class="row" style="align-items:baseline"><div class="score"><b>'+R.total+'</b><span>/ '+R.max+'</span></div><span class="pill '+(R.pass?'p-ok':'p-bad')+'" style="margin-left:auto;font-size:14px;padding:6px 12px">'+(R.pass?'Өтті':'Өтпеді')+'</span></div>';
+  h+='<div class="row" style="align-items:baseline"><div class="score"><b>'+R.total+'</b><span>/ '+R.max+'</span></div><span class="pill '+(R.pass?'p-ok':'p-bad')+'" style="margin-left:auto;font-size:14px;padding:6px 12px">'+(R.pass?'Шекті балдан өтті':'Шекті балдан өтпеді')+'</span></div>';
   h+='<div class="tiles"><div class="tile"><b>'+R.right+'</b><span>дұрыс</span></div><div class="tile"><b>'+(R.wrong+R.partial)+'</b><span>қате, жартылай</span></div><div class="tile"><b>'+fmtDur(R.dur)+'</b><span>уақыт</span></div></div></div>';
   h+='<div class="card" style="gap:20px"><div><h2>Пәндер бойынша</h2><p class="small muted">Әр шеңбер бір балл, боялғаны алынған балл</p></div>'+bubbles(R)+'</div>';
-  h+='<div class="viol'+(m.viol?'':' ok')+'">'+(m.viol?'Ереже бұзу тіркелді: '+m.viol+' рет ('+esc(m.violText)+')':'Ереже бұзылған жоқ')+(m.auto==='viol'?', тест автоматты аяқталды':'')+'</div>';
-  if(CLOUD){
-    h+='<div class="note">'+icon('eye')+'Нәтиже мұғаліміңізге өзі көрінеді, жіберудің қажеті жоқ</div>';
-    if(m.canReview) h+='<button class="btn btn-soft btn-wide" id="btnDl" onclick="App.downloadPdf()" disabled>'+icon('file')+'PDF дайындалуда…</button>';
-  } else {
-    h+='<section class="hero">'+RINGS+'<h2>Нәтижені мұғалімге жіберіңіз</h2><p>PDF есеп дайын. «PDF жіберу» батырмасын басып, WhatsApp-ты таңдаңыз да, мұғалімнің нөміріне ('+CONFIG.teacherPhoneView+') жіберіңіз.</p>';
-    h+='<button class="btn btn-ghost btn-wide" style="color:var(--blue)" id="btnShare" onclick="App.sharePdf()" disabled>'+icon('send')+'PDF дайындалуда…</button>';
-    h+='<button class="btn btn-wide" style="background:var(--blue-d);color:#fff" onclick="App.waText()">'+icon('msg')+'WhatsApp-қа мәтін</button>';
-    h+='<button class="btn btn-wide" style="background:var(--blue-d);color:#fff" id="btnDl" onclick="App.downloadPdf()" disabled>'+icon('file')+'PDF жүктеп алу</button></section>';
-  }
-  h+='<div class="tiles" style="grid-template-columns:1fr 1fr">';
-  if(m.canReview) h+='<button class="btn btn-ghost" onclick="App.review()">'+icon('eye')+'Қателерді қарау</button>';
-  h+='<button class="btn btn-ghost" onclick="App.newTest()">'+icon('redo')+'Жаңа тест</button>';
-  if(!m.canReview) h+='<a class="btn btn-ghost" href="#stats">'+icon('chart')+'Статистика</a>';
+  h+='</div><aside class="rside">';
+  h+='<div class="card"><h2>Нәтижені жүктеп алу</h2>';
+  h+='<button class="btn btn-primary btn-wide" id="btnDl" onclick="App.downloadPdf()" '+(m.canReview?'disabled':'disabled')+'>'+icon('file')+'PDF дайындалуда…</button>';
+  if(m.canReview) h+='<button class="btn btn-line btn-wide" onclick="App.exportMine()">'+icon('down')+'Excel жүктеп алу</button>';
+  if(!CLOUD) h+='<button class="btn btn-soft btn-wide" id="btnShare" onclick="App.sharePdf()" disabled>'+icon('send')+'PDF жіберу</button><button class="btn btn-soft btn-wide" onclick="App.waText()">'+icon('msg')+'WhatsApp-қа мәтін</button>';
   h+='</div>';
+  h+='<div class="viol'+(m.viol?'':' ok')+'">'+(m.viol?'Ереже бұзу тіркелді: '+m.viol+' рет ('+esc(m.violText)+')':'Ереже бұзылған жоқ')+(m.auto==='viol'?', тест автоматты аяқталды':'')+'</div>';
+  if(CLOUD) h+='<div class="note">'+icon('eye')+'Нәтиже мұғаліміңізге өзі көрінеді</div>';
+  if(m.canReview) h+='<button class="btn btn-ghost btn-wide" onclick="App.review()">'+icon('eye')+'Қателерді қарау</button>';
+  h+='<button class="btn btn-ghost btn-wide" onclick="App.newTest()">'+icon('redo')+'Жаңа тест</button>';
   if(m.canReview===false && m.reason) h+='<p class="small muted">'+esc(m.reason)+'</p>';
+  h+='</aside></div>';
   $('scr-result').innerHTML=h;
   show('scr-result');
+}
+function exportMine(){
+  var R=results(), info=[
+    {'Көрсеткіш':'Оқушы','Мәні':st.name},{'Көрсеткіш':'Сынып','Мәні':st.cls},
+    {'Көрсеткіш':'Күні','Мәні':dateStr(st.end||Date.now())},{'Көрсеткіш':'Бейіндік пәндер','Мәні':comboName(st.combo)},
+    {'Көрсеткіш':'Жалпы балл','Мәні':R.total+' / '+R.max},{'Көрсеткіш':'Шекті балдан','Мәні':R.pass?'өтті':'өтпеді'},
+    {'Көрсеткіш':'Жұмсалған уақыт','Мәні':fmtDur(R.dur)},{'Көрсеткіш':'Ереже бұзу','Мәні':(st.viol||[]).length}];
+  var sum=R.subjects.map(function(r){ return {'Пән':r.name,'Балл':r.score,'Максимум':r.max,'Шекті балл':r.thr,'Нәтиже':r.pass?'өтті':'өтпеді','Дұрыс':r.right,'Жартылай':r.partial,'Қате':r.wrong,'Жауапсыз':r.empty}; });
+  sum.push({'Пән':'Барлығы','Балл':R.total,'Максимум':R.max,'Шекті балл':CONFIG.passTotal,'Нәтиже':R.pass?'өтті':'өтпеді','Дұрыс':R.right,'Жартылай':R.partial,'Қате':R.wrong,'Жауапсыз':R.empty});
+  var det=[];
+  st.subjects.forEach(function(k){ S[k].q.forEach(function(q,i){ var a=st.ans[k][i]; det.push({'Пән':S[k].name,'Сұрақ №':i+1,'Нұсқа':q[5],'Кітапшадағы №':q[6],'Сіздің жауап':letters(q,a),'Дұрыс жауап':keyLetters(q),'Балл':scoreQ(q,a),'Максимум':pts(q)}); }); });
+  xlsxSave([{name:'Нәтиже', rows:info},{name:'Пәндер', rows:sum},{name:'Сұрақтар', rows:det}], 'UBT_'+st.name+'_'+R.total+'ball');
 }
 
 function review(){
@@ -657,11 +701,9 @@ function review(){
     subj.q.forEach(function(q,i){
       var m=r.marks[i]; if(m==='ok') return; shown++;
       var a=st.ans[r.key][i];
-      var your, corr;
-      if(q[0]==='s'){ your=isAnswered(a)?q[2][a]:'—'; corr=q[2][q[3]]; }
-      else if(q[0]==='m'){ your=isAnswered(a)?a.map(function(x){return q[2][x];}).join('; '):'—'; corr=q[3].map(function(x){return q[2][x];}).join('; '); }
-      else { your=q[2].map(function(l,li){ return (li+1)+'→'+((a&&a[li]!=null)?q[3][a[li]]:'—'); }).join('; '); corr=q[2].map(function(l,li){ return (li+1)+'→'+q[3][q[4][li]]; }).join('; '); }
-      h+='<div class="rv '+(m==='mid'?'mid':'bad')+'"><div class="rv-h">'+(i+1)+'-сұрақ: '+(m==='no'?'жауап жоқ':m==='mid'?'жартылай':'қате')+'</div><div class="rv-q">'+esc(q[1])+'</div><div class="rv-a">Сіздің жауап: <span class="y">'+esc(your)+'</span><br>Дұрыс жауап: <span class="c">'+esc(corr)+'</span></div></div>';
+      h+='<div class="rv '+(m==='mid'?'mid':'bad')+'"><div class="rv-h">'+(i+1)+'-сұрақ: '+(m==='no'?'жауап жоқ':m==='mid'?'жартылай':'қате')+'</div>';
+      if(q[4]) h+='<details class="rv-ctx"><summary>Мәтінді / контекстті көрсету</summary><img src="'+q[4]+'" alt="Контекст" loading="lazy" draggable="false"></details>';
+      h+='<img class="rv-img" src="'+q[1]+'" alt="Сұрақ" loading="lazy" draggable="false"><div class="rv-a">Сіздің жауап: <span class="y">'+letters(q,a)+'</span>&nbsp;&nbsp; Дұрыс жауап: <span class="c">'+keyLetters(q)+'</span></div></div>';
     });
     if(!shown) h+='<div class="rv ok"><div class="rv-q">Барлығы дұрыс</div></div>';
   });
@@ -677,32 +719,149 @@ function reset(){
   viewingHist=false; st=null; pdfBlob=null; curDoc=null; closeModal(); home();
 }
 function home(){
-  if(viewingHist){ viewingHist=false; st=load(); if(st&&st.finished) st=null; }
+  if(viewingHist){ viewingHist=false; st=load(); if(st&&st.finished) st=null; if(st && !bind(st)) st=null; }
   if(st && st.finished){ try{localStorage.removeItem(KEY);}catch(e){} st=null; }
   closeModal();
   if(location.hash && location.hash!=='#'){ location.hash=''; return; }
-  renderStart();
+  route();
 }
-function scoreOf(a){ var keep=st; st=a; var R; try{ R=results(); } finally { st=keep; } return R; }
+function scoreOf(a){ var keep=st; if(!bind(a)) { if(keep) bind(keep); return null; } st=a; var R; try{ R=results(); } finally { st=keep; if(keep) bind(keep); } return R; }
 function openHist(id){
   if(st && !st.finished) save();
   if(typeof id==='string'){ openCloud(myRes.filter(function(x){return x.id===id;})[0]); return; }
-  var a=loadHist().filter(function(x){return x.start===id;})[0]; if(!a) return;
+  var a=loadHist().filter(function(x){return x.start===id;})[0]; if(!a || !bind(a)) return;
   viewingHist=true; st=a; view={si:0,qi:0}; showResult();
 }
 function openCloud(d){
   if(!d) return;
-  var ok=false, s=null;
-  try{ s=JSON.parse(d.state||'null'); ok = !!(s && s.subjects && s.subjects.every(function(k){return S[k];}) && qVersion(s.subjects)===d.qv); }catch(e){ ok=false; }
+  var s=null, ok=false;
+  try{ s=JSON.parse(d.state||'null'); ok = !!(s && s.qs && s.subjects && bind(s)); }catch(e){ ok=false; }
   if(ok){
     viewingHist=true;
-    st={v:1, name:d.name, cls:d.cls, combo:s.combo, subjects:s.subjects, ans:s.ans, start:s.start, end:s.end, viol:s.viol||[], autoReason:s.autoReason, finished:true, perm:{}};
+    st={v:2, name:d.name, cls:d.cls, combo:s.combo, subjects:s.subjects, qs:s.qs, ans:s.ans, start:s.start, end:s.end, used:s.used, viol:s.viol||[], autoReason:s.autoReason, finished:true};
     view={si:0,qi:0}; showResult(); curDoc=d;
     return;
   }
   viewingHist=true; curDoc=d;
-  renderResult(rFromDoc(d), {name:d.name, cls:d.cls, viol:d.viol, violText:d.violText, auto:d.autoReason, canReview:false, end:d.end, reason:'Сұрақтар жаңартылған, сондықтан бұл сынақтың жауаптарын қарау мүмкін емес.'});
+  renderResult(rFromDoc(d), {name:d.name, cls:d.cls, viol:d.viol, violText:d.violText, auto:d.autoReason, canReview:false, end:d.end, reason:'Бұл сынақтың сұрақтары ескі нұсқада, сондықтан жауаптарды қарау мүмкін емес.'});
 }
+
+/* ===== калькулятор және Менделеев кестесі ===== */
+var PT = [[1,"H","1.008",1,1,"n"],[2,"He","4.003",1,18,"g"],[3,"Li","6.94",2,1,"a"],[4,"Be","9.012",2,2,"e"],[5,"B","10.81",2,13,"m"],[6,"C","12.011",2,14,"n"],[7,"N","14.007",2,15,"n"],[8,"O","15.999",2,16,"n"],[9,"F","18.998",2,17,"h"],[10,"Ne","20.18",2,18,"g"],[11,"Na","22.99",3,1,"a"],[12,"Mg","24.305",3,2,"e"],[13,"Al","26.982",3,13,"p"],[14,"Si","28.085",3,14,"m"],[15,"P","30.974",3,15,"n"],[16,"S","32.06",3,16,"n"],[17,"Cl","35.45",3,17,"h"],[18,"Ar","39.95",3,18,"g"],[19,"K","39.098",4,1,"a"],[20,"Ca","40.078",4,2,"e"],[21,"Sc","44.956",4,3,"t"],[22,"Ti","47.867",4,4,"t"],[23,"V","50.941",4,5,"t"],[24,"Cr","51.996",4,6,"t"],[25,"Mn","54.938",4,7,"t"],[26,"Fe","55.845",4,8,"t"],[27,"Co","58.933",4,9,"t"],[28,"Ni","58.693",4,10,"t"],[29,"Cu","63.546",4,11,"t"],[30,"Zn","65.38",4,12,"t"],[31,"Ga","69.723",4,13,"p"],[32,"Ge","72.63",4,14,"m"],[33,"As","74.922",4,15,"m"],[34,"Se","78.971",4,16,"n"],[35,"Br","79.904",4,17,"h"],[36,"Kr","83.798",4,18,"g"],[37,"Rb","85.468",5,1,"a"],[38,"Sr","87.62",5,2,"e"],[39,"Y","88.906",5,3,"t"],[40,"Zr","91.224",5,4,"t"],[41,"Nb","92.906",5,5,"t"],[42,"Mo","95.95",5,6,"t"],[43,"Tc","98",5,7,"t"],[44,"Ru","101.07",5,8,"t"],[45,"Rh","102.905",5,9,"t"],[46,"Pd","106.42",5,10,"t"],[47,"Ag","107.868",5,11,"t"],[48,"Cd","112.414",5,12,"t"],[49,"In","114.818",5,13,"p"],[50,"Sn","118.71",5,14,"p"],[51,"Sb","121.76",5,15,"m"],[52,"Te","127.6",5,16,"m"],[53,"I","126.904",5,17,"h"],[54,"Xe","131.293",5,18,"g"],[55,"Cs","132.905",6,1,"a"],[56,"Ba","137.327",6,2,"e"],[57,"La","138.905",9,3,"l"],[58,"Ce","140.116",9,4,"l"],[59,"Pr","140.908",9,5,"l"],[60,"Nd","144.242",9,6,"l"],[61,"Pm","145",9,7,"l"],[62,"Sm","150.36",9,8,"l"],[63,"Eu","151.964",9,9,"l"],[64,"Gd","157.25",9,10,"l"],[65,"Tb","158.925",9,11,"l"],[66,"Dy","162.5",9,12,"l"],[67,"Ho","164.93",9,13,"l"],[68,"Er","167.259",9,14,"l"],[69,"Tm","168.934",9,15,"l"],[70,"Yb","173.045",9,16,"l"],[71,"Lu","174.967",9,17,"l"],[72,"Hf","178.486",6,4,"t"],[73,"Ta","180.948",6,5,"t"],[74,"W","183.84",6,6,"t"],[75,"Re","186.207",6,7,"t"],[76,"Os","190.23",6,8,"t"],[77,"Ir","192.217",6,9,"t"],[78,"Pt","195.084",6,10,"t"],[79,"Au","196.967",6,11,"t"],[80,"Hg","200.592",6,12,"t"],[81,"Tl","204.38",6,13,"p"],[82,"Pb","207.2",6,14,"p"],[83,"Bi","208.98",6,15,"p"],[84,"Po","209",6,16,"p"],[85,"At","210",6,17,"h"],[86,"Rn","222",6,18,"g"],[87,"Fr","223",7,1,"a"],[88,"Ra","226",7,2,"e"],[89,"Ac","227",10,3,"c"],[90,"Th","232.038",10,4,"c"],[91,"Pa","231.036",10,5,"c"],[92,"U","238.029",10,6,"c"],[93,"Np","237",10,7,"c"],[94,"Pu","244",10,8,"c"],[95,"Am","[243]",10,9,"c"],[96,"Cm","[247]",10,10,"c"],[97,"Bk","[247]",10,11,"c"],[98,"Cf","[251]",10,12,"c"],[99,"Es","[252]",10,13,"c"],[100,"Fm","[257]",10,14,"c"],[101,"Md","[258]",10,15,"c"],[102,"No","[259]",10,16,"c"],[103,"Lr","[262]",10,17,"c"],[104,"Rf","[261]",7,4,"t"],[105,"Db","[262]",7,5,"t"],[106,"Sg","[266]",7,6,"t"],[107,"Bh","[264]",7,7,"t"],[108,"Hs","[277]",7,8,"t"],[109,"Mt","[268]",7,9,"t"],[110,"Ds","[281]",7,10,"t"],[111,"Rg","[272]",7,11,"t"],[112,"Cn","[285]",7,12,"t"],[113,"Nh","[286]",7,13,"p"],[114,"Fl","[289]",7,14,"p"],[115,"Mc","[289]",7,15,"p"],[116,"Lv","[293]",7,16,"p"],[117,"Ts","[294]",7,17,"h"],[118,"Og","[294]",7,18,"g"]];
+var toolOpen = null, calcAns = 0;
+function tool(t){
+  if(toolOpen===t){ closeTool(); return; }
+  toolOpen=t; var el=$('tool'); el.removeAttribute('style'); el.className='tool '+(t==='pt'?'tool-pt':'tool-calc');
+  document.querySelectorAll('.toolbtn').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-t')===t); });
+  if(t==='calc'){
+    var keys=[['sin','fn'],['cos','fn'],['tan','fn'],['lg','fn'],['π','op'],['√','fn'],['x²','op'],['^','op'],['(','op'],[')','op'],
+      ['7'],['8'],['9'],['÷','op'],['C','cl'],['4'],['5'],['6'],['×','op'],['⌫','cl'],['1'],['2'],['3'],['−','op'],['Ans','op'],['0'],['.'],['EXP','op'],['+','op'],['=','eq']];
+    el.innerHTML='<div class="tool-h"><b>Калькулятор</b><span class="small muted">бұрыштар градуспен</span><button class="iconbtn sm" onclick="App.closeTool()" aria-label="Жабу">'+icon('x')+'</button></div>'+
+      '<input id="calcIn" class="calc-in" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Өрнек"><div id="calcOut" class="calc-out">0</div><div class="calc-k">'+
+      keys.map(function(k){ return '<button class="ck '+(k[1]||'num')+'" onclick="App.ck(\''+k[0]+'\')">'+k[0]+'</button>'; }).join('')+'</div>';
+    var inp=$('calcIn'); inp.onkeydown=function(e){ if(e.key==='Enter'){ e.preventDefault(); ck('='); } if(e.key==='Escape') closeTool(); };
+    inp.oninput=function(){ calcPreview(); };
+    setTimeout(function(){ inp.focus(); },30);
+  } else {
+    var cats={a:'Сілтілік металдар',e:'Сілтілік жер металдары',t:'Ауыспалы металдар',p:'Басқа металдар',m:'Жартылай металдар',n:'Бейметалдар',h:'Галогендер',g:'Инертті газдар',l:'Лантаноидтар',c:'Актиноидтар'};
+    var h='<div class="tool-h"><b>Д. И. Менделеевтің химиялық элементтер периодтық жүйесі</b><button class="iconbtn sm" onclick="App.closeTool()" aria-label="Жабу">'+icon('x')+'</button></div><div class="ptw"><div class="pt">';
+    for(var g=1;g<=18;g++) h+='<div class="pt-g" style="grid-row:1;grid-column:'+(g+1)+'">'+g+'</div>';
+    for(var p=1;p<=7;p++) h+='<div class="pt-p" style="grid-row:'+(p+1)+';grid-column:1">'+p+'</div>';
+    PT.forEach(function(e){
+      h+='<div class="pt-e c-'+e[5]+'" style="grid-row:'+(e[3]+1)+';grid-column:'+(e[4]+1)+'" title="'+cats[e[5]]+'"><small>'+e[0]+'</small><b>'+e[1]+'</b><span>'+e[2]+'</span></div>';
+    });
+    h+='<div class="pt-e pt-ref c-l" style="grid-row:7;grid-column:4"><b>*</b><span>57–71</span></div><div class="pt-e pt-ref c-c" style="grid-row:8;grid-column:4"><b>**</b><span>89–103</span></div>';
+    h+='<div class="pt-lab" style="grid-row:10;grid-column:1/4">* Лантаноидтар</div><div class="pt-lab" style="grid-row:11;grid-column:1/4">** Актиноидтар</div>';
+    h+='</div></div><div class="pt-leg">'+Object.keys(cats).map(function(c){ return '<span><i class="c-'+c+'"></i>'+cats[c]+'</span>'; }).join('')+'</div>';
+    el.innerHTML=h;
+  }
+  var hd=el.querySelector('.tool-h'); if(hd) hd.onpointerdown=dragTool;
+}
+function dragTool(e){
+  var el=$('tool'); if(!el || e.target.closest('button')) return;
+  var r=el.getBoundingClientRect(), dx=e.clientX-r.left, dy=e.clientY-r.top;
+  function mv(ev){ el.style.left=Math.max(0,Math.min(window.innerWidth-60, ev.clientX-dx))+'px'; el.style.top=Math.max(0,Math.min(window.innerHeight-60, ev.clientY-dy))+'px'; el.style.right='auto'; el.style.bottom='auto'; }
+  function up(){ document.removeEventListener('pointermove',mv); document.removeEventListener('pointerup',up); }
+  document.addEventListener('pointermove',mv); document.addEventListener('pointerup',up); e.preventDefault();
+}
+function closeTool(){ toolOpen=null; var el=$('tool'); if(el){ el.className='tool hidden'; el.innerHTML=''; el.removeAttribute('style'); } document.querySelectorAll('.toolbtn').forEach(function(b){ b.classList.remove('on'); }); }
+function calcEval(src){
+  var s=String(src).replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/,/g,'.').replace(/π/g,'(PI)').replace(/√/g,'sqrt').replace(/²/g,'^2').replace(/EXP/g,'*10^').replace(/Ans/g,'('+calcAns+')');
+  if(/[^0-9+\-*/().^ eEPIsincotagqrlbx]/.test(s)) throw new Error('bad');
+  s=s.replace(/\^/g,'**');
+  if(/[a-zA-Z]/.test(s.replace(/\b(sin|cos|tan|lg|sqrt|PI)\b/g,'').replace(/\de[+-]?\d/g,''))) throw new Error('bad');
+  var f=new Function('sin','cos','tan','lg','sqrt','PI','"use strict";return ('+s+');');
+  var R=Math.PI/180, v=f(function(x){return Math.sin(x*R);}, function(x){return Math.cos(x*R);}, function(x){return Math.tan(x*R);}, function(x){return Math.log10(x);}, Math.sqrt, Math.PI);
+  if(typeof v!=='number' || !isFinite(v)) throw new Error('nan');
+  return Math.abs(v)<1e-12 ? 0 : parseFloat(v.toPrecision(12));
+}
+function calcPreview(){ var o=$('calcOut'), i=$('calcIn'); if(!o||!i) return; try{ o.textContent = i.value.trim() ? '= '+String(calcEval(i.value)).replace('.',',') : '0'; o.classList.remove('err'); }catch(e){ o.textContent=i.value.trim()?'…':'0'; } }
+function ck(k){
+  var i=$('calcIn'); if(!i) return;
+  if(k==='C'){ i.value=''; calcPreview(); i.focus(); return; }
+  if(k==='⌫'){ i.value=i.value.replace(/(sin\(|cos\(|tan\(|lg\(|√\(|Ans|EXP|.)$/,''); calcPreview(); i.focus(); return; }
+  if(k==='='){
+    try{ var v=calcEval(i.value); calcAns=v; i.value=String(v); $('calcOut').textContent='= '+String(v).replace('.',','); $('calcOut').classList.remove('err'); }
+    catch(e){ $('calcOut').textContent='Өрнек қате'; $('calcOut').classList.add('err'); }
+    i.focus(); return;
+  }
+  var ins = {sin:'sin(',cos:'cos(',tan:'tan(',lg:'lg(','√':'√(','x²':'²'}[k] || k;
+  i.value+=ins; calcPreview(); i.focus();
+}
+
+/* ===== Қазақстан тарихы: жаттығу ===== */
+var TR=null;
+function trainPool(){ var pool=[]; variantsFor('hist').forEach(function(v){ for(var n=1;n<=V[v].hist.length;n++) pool.push(v+':'+n); }); return pool; }
+function renderTrain(n){
+  document.body.classList.add('secure');
+  n = +n || 0;
+  if(!n){
+    var h='<div class="top"><div class="row" style="gap:12px"><a class="iconbtn" href="#" aria-label="Басты бет">'+icon('left')+'</a><b style="font-size:18px">Қазақстан тарихы: жаттығу</b></div></div>';
+    h+='<div class="card"><h2>Қанша сұрақ шешесіз?</h2><p class="small muted">Сұрақтар барлық нұсқалардан кездейсоқ алынады. Жауап бірден тексеріледі, соңында нәтиже шығады. Уақыт пен толық экран талап етілмейді.</p><div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn btn-primary" style="flex:1" href="#train/10">10 сұрақ</a><a class="btn btn-soft" style="flex:1" href="#train/20">20 сұрақ</a><a class="btn btn-soft" style="flex:1" href="#train/40">40 сұрақ</a></div><p class="small muted">Барлығы '+trainPool().length+' сұрақ бар.</p></div>';
+    $('scr-train').innerHTML=h; show('scr-train'); return;
+  }
+  var pool=trainPool(), ids=[];
+  while(pool.length && ids.length<n){ ids.push(pool.splice(Math.floor(Math.random()*pool.length),1)[0]); }
+  TR={ids:ids, qs:ids.map(function(id){ return qOf('hist',id); }), ans:ids.map(function(){return null;}), i:0, start:Date.now(), n:ids.length};
+  drawTrain();
+}
+function drawTrain(){
+  var t=TR, q=t.qs[t.i], a=t.ans[t.i], done=a!==null;
+  var right=t.ans.filter(function(x,i){ return x!==null && x===t.qs[i][3]; }).length, answered=t.ans.filter(function(x){return x!==null;}).length;
+  var h='<div class="top"><div class="row" style="gap:12px"><a class="iconbtn" href="#" aria-label="Шығу">'+icon('left')+'</a><b style="font-size:18px">Тарих жаттығуы</b></div><span class="pill p-blue tnum" style="font-size:14px;padding:6px 12px">'+right+' / '+answered+' дұрыс</span></div>';
+  h+='<div class="tprog"><i style="width:'+Math.round(t.i/t.n*100)+'%"></i></div>';
+  h+='<div class="tmain tmain-train"><div class="qpane"><div class="qhead">'+sIc('hist')+'<div class="ttl"><b>Қазақстан тарихы</b><span>'+q[5]+'-нұсқа, '+q[6]+'-сұрақ</span></div><span class="qcount"><b>'+(t.i+1)+'</b> / '+t.n+'</span></div>'+qImgs(q)+'</div>';
+  h+='<aside class="apane"><div class="acard"><b>Жауапты таңдаңыз</b><div class="letters">';
+  for(var i=0;i<4;i++){
+    var c='';
+    if(done){ if(i===q[3]) c=' good'; else if(i===a) c=' bad'; }
+    h+='<button class="lbtn'+c+'" '+(done?'disabled':'')+' onclick="App.trAns('+i+')">'+LET[i]+'</button>';
+  }
+  h+='</div>';
+  if(done) h+='<div class="tfb '+(a===q[3]?'ok':'no')+'">'+(a===q[3]?'Дұрыс!':'Қате. Дұрыс жауап: '+LET[q[3]])+'</div><button class="btn btn-primary btn-wide" onclick="App.trNext()">'+(t.i<t.n-1?'Келесі'+icon('right'):'Нәтижені көру'+icon('check'))+'</button>';
+  h+='</div></aside></div>';
+  $('scr-train').innerHTML=h; show('scr-train');
+}
+function trAns(i){ if(!TR || TR.ans[TR.i]!==null) return; TR.ans[TR.i]=i; drawTrain(); }
+function trNext(){
+  if(!TR) return;
+  if(TR.i<TR.n-1){ TR.i++; drawTrain(); return; }
+  var t=TR, right=0, wrong=[];
+  t.qs.forEach(function(q,i){ if(t.ans[i]===q[3]) right++; else wrong.push(i); });
+  var pc=Math.round(right/t.n*100);
+  var h='<div class="top"><div class="row" style="gap:12px"><a class="iconbtn" href="#" aria-label="Басты бет">'+icon('left')+'</a><b style="font-size:18px">Жаттығу нәтижесі</b></div></div>';
+  h+='<div class="card" style="gap:14px"><div class="row" style="align-items:baseline"><div class="score"><b>'+right+'</b><span>/ '+t.n+'</span></div><span class="pill '+(pc>=70?'p-ok':pc>=40?'p-mid':'p-bad')+'" style="margin-left:auto;font-size:14px;padding:6px 12px">'+pc+'%</span></div>';
+  h+='<div class="tiles"><div class="tile"><b>'+right+'</b><span>дұрыс</span></div><div class="tile"><b>'+(t.n-right)+'</b><span>қате</span></div><div class="tile"><b>'+fmtDur((Date.now()-t.start)/1000)+'</b><span>уақыт</span></div></div>';
+  h+='<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn btn-primary" style="flex:1" onclick="App.trAgain()">'+icon('redo')+'Тағы жаттығу</button><a class="btn btn-soft" style="flex:1" href="#">Басты бет</a></div></div>';
+  if(wrong.length){
+    h+='<h2>Қате жауаптар</h2>';
+    wrong.forEach(function(i){ var q=t.qs[i]; h+='<div class="rv bad"><div class="rv-h">'+(i+1)+'-сұрақ</div>'+(q[4]?'<details class="rv-ctx"><summary>Контекстті көрсету</summary><img src="'+q[4]+'" alt="Контекст" loading="lazy" draggable="false"></details>':'')+'<img class="rv-img" src="'+q[1]+'" alt="Сұрақ" loading="lazy" draggable="false"><div class="rv-a">Сіздің жауап: <span class="y">'+LET[t.ans[i]]+'</span>&nbsp;&nbsp; Дұрыс жауап: <span class="c">'+LET[q[3]]+'</span></div></div>'; });
+  }
+  TR.doneN=t.n;
+  $('scr-train').innerHTML=h; show('scr-train'); window.scrollTo(0,0);
+}
+function trAgain(){ var n=TR?TR.n:10; renderTrain(n); window.scrollTo(0,0); }
+
 
 /* ===== статистика (оқушы) ===== */
 function chartHtml(list){
@@ -764,7 +923,7 @@ var xlsxP=null;
 function loadXLSX(){
   if(window.XLSX) return Promise.resolve();
   if(xlsxP) return xlsxP;
-  xlsxP=new Promise(function(res,rej){ var s=document.createElement('script'); s.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; s.onload=res; s.onerror=function(){ xlsxP=null; rej(); }; document.head.appendChild(s); });
+  xlsxP=new Promise(function(res,rej){ var s=document.createElement('script'); s.src='lib/xlsx.full.min.js'; s.onload=res; s.onerror=function(){ xlsxP=null; rej(); }; document.head.appendChild(s); });
   return xlsxP;
 }
 function resRow(d){
@@ -1111,11 +1270,13 @@ function fsSupported(){
   return !!((d.requestFullscreen||d.webkitRequestFullscreen) && (document.fullscreenEnabled||document.webkitFullscreenEnabled));
 }
 function needFs(){ return CONFIG.requireFullscreen && fsSupported() && !isStandalone(); }
+var fsReqAt=0;
 function enterFs(){
   if(!fsSupported() || fsEl()) return;
+  fsReqAt=Date.now();
   var d=document.documentElement, p=null;
   try{ p = d.requestFullscreen ? d.requestFullscreen({navigationUI:'hide'}) : d.webkitRequestFullscreen(); }catch(e){}
-  var lock=function(){ try{ if(screen.orientation && screen.orientation.lock) screen.orientation.lock('portrait').catch(function(){}); }catch(e){} };
+  var lock=function(){ if(window.innerWidth>760) return; try{ if(screen.orientation && screen.orientation.lock) screen.orientation.lock('portrait').catch(function(){}); }catch(e){} };
   if(p && p.then) p.then(lock).catch(function(){}); else lock();
 }
 function exitFs(){ try{ if(fsEl()){ (document.exitFullscreen||document.webkitExitFullscreen).call(document); } }catch(e){} }
@@ -1139,16 +1300,16 @@ function showGuard(kind){
   guardOpen=true; document.body.classList.add('guarded');
   var n=(st.viol||[]).length, max=CONFIG.maxViolations;
   var fsNeed = needFs() && !fsEl();
-  $('gTitle').textContent = kind==='fs'||fsNeed ? 'Сіз толық экраннан шықтыңыз' : 'Сіз тесттен шықтыңыз';
-  $('gText').textContent = 'Тест кезінде басқа бетке, қосымшаға өтуге және толық экраннан шығуға болмайды. Бұл мұғалімге көрінеді.';
-  $('gCnt').textContent = 'Ереже бұзу: '+n+(max?' / '+max:'');
-  $('gBtn').innerHTML = fsNeed ? icon('max')+'Толық экранға қайту' : 'Тестке оралу';
+  $('gTitle').textContent = fsNeed ? 'Тест толық экранда ғана көрінеді' : 'Сіз тесттен шықтыңыз';
+  $('gText').textContent = fsNeed ? 'Тестті жалғастыру үшін толық экран режиміне өтіңіз. Уақыт тоқтатылды, жауаптарыңыз сақталған.' : 'Тест кезінде басқа бетке не қосымшаға өтуге болмайды. Уақыт тоқтатылды, жауаптарыңыз сақталған.';
+  $('gCnt').textContent = 'Тесттен шығу: '+n+(max?' / '+max:'')+' рет'; $('gCnt').classList.toggle('hidden', !n);
+  $('gBtn').innerHTML = fsNeed ? icon('max')+'Толық экранға өту' : 'Тестке оралу';
   $('guard').classList.remove('hidden');
 }
-function hideGuard(){ guardOpen=false; document.body.classList.remove('guarded'); $('guard').classList.add('hidden'); }
+function hideGuard(){ lastTick=Date.now(); guardOpen=false; document.body.classList.remove('guarded'); $('guard').classList.add('hidden'); }
 function backToTest(){
   if(needFs() && !fsEl()){ enterFs(); setTimeout(function(){ if(fsEl()||!needFs()) hideGuard(); }, 400); return; }
-  hideGuard();
+  hideGuard(); lastTick=Date.now();
 }
 function buildWatermark(){
   var wm=$('wm'), h='', label=WM_TEXT+' · '+(st?st.name:'')+' · ';
@@ -1160,7 +1321,10 @@ function secureOn(){
   testActive=true; document.body.classList.add('secure');
   buildWatermark(); $('wm').classList.remove('hidden');
   try{ history.pushState({t:1},'',location.href); }catch(e){}
-  if(needFs() && !fsEl()) setTimeout(function(){ if(testActive && !fsEl()) showGuard('fs'); }, 600);
+  if(needFs() && !fsEl()){
+    if(Date.now()-fsReqAt<1500) setTimeout(function(){ if(testActive && !fsEl()) showGuard('fs'); }, 700);
+    else showGuard('fs');
+  }
 }
 function secureOff(){
   testActive=false; hideGuard(); $('wm').classList.add('hidden');
@@ -1253,6 +1417,8 @@ function route(){
     if(!user){ renderAuth(); return; }
     if(!prof){ renderProfile(); return; }
   }
+  if(st && !st.finished && !viewingHist){ resume(); return; }
+  if(parts[0]==='train'){ renderTrain(parts[1]); return; }
   if(parts[0]==='stats'){ renderStats(); return; }
   if(parts[0]==='pricing'){ renderPricing(); return; }
   if(CLOUD && parts[0]==='admin'){ renderAdmin(); return; }
@@ -1268,7 +1434,8 @@ function init(){
   try{ var pr=JSON.parse(localStorage.getItem(PKEY)||'null'); if(pr && pr.combo!=null) chosen=pr.combo; }catch(e){}
   var saved=load();
   if(saved && saved.finished) addToHist(saved);
-  st = (saved && !saved.finished && saved.v===1 && saved.subjects && saved.subjects.every(function(k){return S[k];})) ? saved : null;
+  st = (saved && !saved.finished && saved.v===2 && bind(saved)) ? saved : null;
+  if(chosen!=null && !(chosen>=0 && chosen<COMBOS.length)) chosen=null;
   if(location.hash==='#teacher'){ teacherScreen(); return; }
   if(!CLOUD){ route(); return; }
   try{
@@ -1284,6 +1451,13 @@ function init(){
   });
 }
 window.addEventListener('pagehide', function(){ save(); });
+document.addEventListener('keydown', function(e){
+  if(!testActive || guardOpen || e.ctrlKey || e.metaKey || e.altKey) return;
+  var ae=document.activeElement; if(ae && ae.tagName==='INPUT') return;
+  if(!$('modal').classList.contains('hidden')) return;
+  if(e.key==='ArrowRight'){ e.preventDefault(); move(1); }
+  else if(e.key==='ArrowLeft'){ e.preventDefault(); move(-1); }
+});
 window.addEventListener('hashchange', function(){
   if(testActive) return;
   if(location.hash==='#teacher'){ location.reload(); return; }
@@ -1302,6 +1476,7 @@ window.App={ tLogin:tLogin, begin:begin, backToTest:backToTest, pick:pick, carMo
   afilter:function(f){ ADM.filter=f; drawAdmin(); }, aq:function(v){ ADM.q=v; clearTimeout(ADM.t); ADM.t=setTimeout(function(){ drawAdmin(); var i=$('aQ'); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } },300); },
   scls:function(c){ ADM.cls=c; drawSchool(); }, sq:function(v){ ADM.q=v; clearTimeout(ADM.t); ADM.t=setTimeout(function(){ drawSchool(); var i=document.querySelector('#scr-school .search input'); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } },300); },
   exportSchool:exportSchool, exportStudent:exportStudent, repSel:function(id){ ADM.sel=id; drawReport(); },
+  tool:tool, closeTool:closeTool, ck:ck, clearA:clearA, exportMine:exportMine, trAns:trAns, trNext:trNext, trAgain:trAgain,
   _results:results, _st:function(){return st;} };
 init();
 })();
