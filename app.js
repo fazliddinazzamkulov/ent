@@ -12,7 +12,7 @@ var CONFIG = {
   passTotal: 50,
   maxViolations: 5,                     // осынша рет шықса, тест автоматты аяқталады (0 = шектеусіз)
   requireFullscreen: true,
-  startCode: true,                      // тест мұғалімнің күндік кодымен ғана басталады
+  startCode: false,                     // true болса, тест мұғалімнің күндік кодымен ғана басталады
   codeOnlyInSchool: true,               // аккаунт режимінде код тек мектепке тіркелген оқушыдан сұралады
   codeSalt: 'orion-ubt-k7q2',           // кодты өзгерту үшін осы сөзді ауыстырыңыз
   teacherPassHash: 3781924361           // мұғалім паролінің хэші
